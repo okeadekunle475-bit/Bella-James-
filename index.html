@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bella &amp; James</title><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#27348b">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>*{box-sizing:border-box}body{margin:0;background:#f5f6fc;color:#14193f;font:16px/1.5 Figtree,sans-serif}h1,h2,h3{font-family:'Bricolage Grotesque',sans-serif;line-height:1.1}
+header{background:#27348b;color:#fff;padding:16px;border-bottom:12px solid #f2b134}nav{display:flex;gap:14px;overflow-x:auto}nav a{color:#fff;white-space:nowrap}main{max-width:900px;margin:auto;padding:18px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}.box{background:#fff;border:1px solid #dde0f0;border-radius:10px;padding:14px;margin-bottom:14px}img{width:100%;aspect-ratio:3/4;object-fit:cover}
+input,select{width:100%;padding:11px;margin:5px 0;font:inherit}button{background:#f2b134;color:#14193f;border:0;border-radius:6px;padding:11px 18px;font:600 1rem Figtree;margin:4px}</style></head><body>
+<header><h2>Bella &amp; James</h2><nav><a href="#home">Home</a><a href="#styles">Styles &amp; prices</a><a href="#how">How to order</a><a href="#orders">My orders</a><a href="#brand">My brand</a><a href="#login">Login</a><a href="#about">About</a><a href="#owner">Owner</a></nav></header><main id="app">Loading…</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="https://js.paystack.co/v1/inline.js"></script><script src="config.js"></script>
+<script>
+const sb=supabase.createClient(CONFIG.SUPABASE_URL,CONFIG.SUPABASE_KEY),$=s=>document.querySelector(s),naira=n=>'₦'+Number(n).toLocaleString();
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const field=(n,l,t='text',v='')=>`<label>${l}<input name="${n}" type="${t}" value="${esc(v)}" required></label>`;
+const must=r=>{if(r.error){alert(r.error.message);throw r.error}return r.data};
+let user,items=[];
+const card=i=>`<div class="box"><img src="${esc(i.img)}" alt="${esc(i.name)}"><h3>${esc(i.name)}</h3><p>${naira(i.price)} + ${naira(i.ride)} delivery<br>${esc(i.profiles?.name)}, ${esc(i.profiles?.location)}</p><a href="#buy-${i.id}">Order</a> <a href="https://wa.me/${esc(i.profiles?.whatsapp?.replace(/\D/g,''))}">WhatsApp</a></div>`;
+const btn=(a,o,l)=>`<button data-act="${a}" data-id="${o.id}">${l}</button>`;
+function order(o,role,bank){let a='';
+ if(role==='buyer'&&['Paid','Sent'].includes(o.status))a=`<form data-do="receive" data-id="${o.id}">${field('stars','Stars (1 to 5)','number',5)}${field('review','Your review')}<button>I have received my clothes</button></form>${btn('refund',o,'Request refund')}`;
+ if(role==='seller'&&o.status==='Paid')a=btn('sent',o,'Mark as sent');
+ if(role==='owner'&&o.status==='Received')a=`<p>Pay ${naira(o.price*.9+o.ride)} to: ${esc(bank)}</p>`+btn('paidout',o,'I have paid the designer');
+ if(role==='owner'&&o.status==='Refund requested')a=`<p>Refund in Paystack first. Reference: ${esc(o.ref)}</p>`+btn('refunded',o,'Refund done')+btn('reject',o,'Reject');
+ return `<div class="box"><h3>${esc(o.name)}: ${o.status}</h3><p>${naira(o.price+o.ride)}. ${esc(o.address)}, ${esc(o.phone)}</p>${o.review?`<p>${o.stars}/5: ${esc(o.review)}</p>`:''}${a}</div>`}
+async function render(){
+ const [page,id]=(location.hash.slice(1)||'home').split('-');let h='';
+ user=(await sb.auth.getSession()).data.session?.user;
+ const orders=async(col,role)=>must(await sb.from('orders').select().eq(col,user.id).order('id',{ascending:false})).map(o=>order(o,role)).join('')||'<p>No orders yet.</p>';
+ if(page==='home')h='<h1>Clothes made by designers near you</h1><p>Your money is held until you receive your clothes.</p><a href="#styles">See styles</a>';
+ else if(page==='how')h='<h1>How to order</h1><ol><li>Choose a style.</li><li>Enter your address.</li><li>Pay by card or transfer.</li><li>The designer delivers.</li><li>Confirm receipt and review.</li></ol>';
+ else if(page==='about')h='<h1>About us</h1><p>Bella &amp; James connects designers and customers.</p><p>Location: add your address here.</p>';
+ else if(page==='styles'||page==='buy'){items=must(await sb.from('items').select('*,profiles(*)').order('id',{ascending:false}));
+  const i=items.find(i=>i.id==id);
+  h=page==='styles'?`<h1>Styles &amp; prices</h1><div class="grid">${items.map(card).join('')||'<p>No clothes posted yet.</p>'}</div>`:!i?'<p>Not available.</p>':!user?'<a href="#login">Log in to order</a>':card(i)+`<form class="box" data-do="buy" data-id="${i.id}">${field('address','Delivery address')}${field('phone','Phone','tel')}<button>Pay ${naira(i.price+i.ride)}</button></form>`}
+ else if(page==='login')h=user?`<p>Logged in as ${esc(user.email)}</p><button data-act="logout">Log out</button>`:`<form class="box" data-do="login"><h1>Log in or sign up</h1>${field('email','Email','email')}${field('password','Password','password')}<button name="m" value="in">Log in</button><button name="m" value="up">Create account</button></form>`;
+ else if(!user&&page!=='owner')h='<p><a href="#login">Log in</a> first.</p>';
+ else if(page==='orders')h='<h1>My orders</h1>'+await orders('buyer','buyer');
+ else if(page==='brand'){const b=must(await sb.from('profiles').select().eq('id',user.id).maybeSingle())||{},s=must(await sb.from('private').select().eq('id',user.id).maybeSingle())||{},on=Date.parse(b.sub_until)>Date.now();
+  h=`<form class="box" data-do="brand"><h1>My brand</h1>${field('name','Business name','text',b.name)}${field('sells','What you sell','text',b.sells)}${field('location','Business address','text',b.location)}${field('whatsapp','WhatsApp (234…)','tel',b.whatsapp)}${field('legal_name','Legal full name (private)','text',s.legal_name)}${field('bank','Bank, account number, account name (private)','text',s.bank)}${field('colour','Brand colour','color',b.colour||'#27348b')}<button>Save brand</button></form>`;
+  h+=on?`<form class="box" data-do="item" style="border-top:10px solid ${esc(b.colour)}"><h3>Add clothes</h3>${field('name','Name')}${field('price','Price (₦)','number')}${field('ride','Delivery fee (₦)','number')}${field('pic','Picture','file')}<button>Post</button></form>`:'<div class="box"><p>Subscribe to post clothes: ₦5,000 for 30 days.</p><button data-act="subscribe">Pay ₦5,000</button></div>';
+  h+='<h2>Orders for my brand</h2>'+await orders('seller','seller')}
+ else if(page==='owner'){const admin=user&&must(await sb.from('admins').select().eq('id',user.id)).length;
+  if(!admin)h=`<form class="box" data-do="owner"><h1>Owner login</h1>${field('password','Password','password')}<button>Enter</button></form>`;
+  else{const [o,p,b,s]=(await Promise.all(['orders','payments','profiles','private'].map(t=>sb.from(t).select()))).map(must);
+   const sum=(a,f)=>naira(a.reduce((t,x)=>t+f(x),0)),has=(...v)=>o.filter(x=>v.includes(x.status)),sec=id=>s.find(x=>x.id===id)||{};
+   h=`<h1>Owner dashboard</h1><button data-act="logout">Log out</button><div class="grid"><div class="box">Subscriptions<h2>${sum(p.filter(x=>x.kind==='sub'),x=>x.amount)}</h2></div><div class="box">Your 10%<h2>${sum(has('Received','Designer paid'),x=>x.price*.1)}</h2></div><div class="box">Held for orders<h2>${sum(has('Paid','Sent','Refund requested'),x=>x.price+x.ride)}</h2></div></div><h2>Orders</h2>${o.map(x=>order(x,'owner',sec(x.seller).bank)).join('')}<h2>Brands</h2>${b.map(x=>`<div class="box">${esc(x.name)}: ${esc(sec(x.id).legal_name)}, ${esc(x.location)}, ${esc(x.whatsapp)}</div>`).join('')}`}}
+ $('#app').innerHTML=h||'<p>Page not found.</p>'}
+function pay(amount,body){PaystackPop.setup({key:CONFIG.PAYSTACK_PUBLIC,email:user.email,amount:amount*100,currency:'NGN',channels:['card','bank_transfer'],
+ callback:r=>{sb.functions.invoke('pay',{body:{...body,ref:r.reference}}).then(x=>{if(x.error)alert('We could not confirm your payment. Keep this reference: '+r.reference);else{alert('Payment confirmed');render()}})}}).openIframe()}
+document.onclick=async e=>{const {act,id}=e.target.dataset;if(!act)return;
+ if(act==='subscribe')return pay(5000,{kind:'sub'});
+ if(act==='logout')await sb.auth.signOut();else must(await sb.rpc('act',{oid:+id,a:act}));render()};
+document.onsubmit=async e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f,e.submitter)),k=f.dataset.do,id=f.dataset.id;
+ if(k==='login'){const c={email:d.email,password:d.password},r=must(await sb.auth[d.m==='up'?'signUp':'signInWithPassword'](c));if(!r.session)alert('Check your email to confirm your account.')}
+ if(k==='owner')must(await sb.auth.signInWithPassword({email:CONFIG.OWNER_EMAIL,password:d.password}));
+ if(k==='brand'){const {legal_name,bank,...p}=d;must(await sb.from('profiles').upsert({id:user.id,...p}));must(await sb.from('private').upsert({id:user.id,legal_name,bank}))}
+ if(k==='item'){const path=user.id+'/'+Date.now();must(await sb.storage.from('pics').upload(path,d.pic));must(await sb.from('items').insert({name:d.name,price:+d.price,ride:+d.ride,img:sb.storage.from('pics').getPublicUrl(path).data.publicUrl}))}
+ if(k==='buy'){const i=items.find(i=>i.id==id);return pay(i.price+i.ride,{kind:'order',item:i.id,address:d.address,phone:d.phone})}
+ if(k==='receive')must(await sb.rpc('act',{oid:+id,a:'receive',s:+d.stars,r:d.review}));
+ render()};
+onhashchange=render;render();
+</script></body></html>
